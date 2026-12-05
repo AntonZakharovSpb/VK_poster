@@ -37,7 +37,7 @@ class SchedulerTests(unittest.TestCase):
               update:async(id,opts)=>{calls.push({type:'tab',id,...opts});return {id}},
               create:async opts=>{calls.push({type:'create',...opts});return {id:8}},
               get:async()=>({status:'complete'}),sendMessage:async(id,msg)=>{calls.push({id,...msg});return {ok:true}}},
-            scripting:{executeScript:async opts=>{calls.push({type:'script',...opts,func:undefined});return [{result:opts.func?.name==='resolveCommunity' ? {owner:'-220995299',path:'/tri_sloga_band',name:'Три Слога',origin:'https://vk.ru'} : true}]}},
+            scripting:{executeScript:async opts=>{calls.push({type:'script',...opts,func:undefined});return [{result:opts.func?.name==='resolveCommunity' ? {owner:'-220995299',path:'/tri_sloga_band',name:'Три Слога',origin:'https://vk.ru'} : opts.func?.name==='inspectCommunityPage'?{status:'ready'}:true}]}},
             action:{setBadgeText:async data=>calls.push({type:'badge',...data}),setBadgeBackgroundColor:async()=>{}},
             notifications:{create:async(id,data)=>calls.push({...data,type:'notification',id}),clear:async()=>{},onClicked:{addListener:fn=>listeners.click=fn},
               onButtonClicked:{addListener:fn=>listeners.button=fn}}

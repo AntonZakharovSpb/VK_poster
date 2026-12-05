@@ -1,6 +1,8 @@
 # AZ_vk_poster
 
-Chrome extension for VK communities. Version 0.9.2 creates a finite batch of scheduled posts with your chosen community, artist and text source: Google Docs, a random internet quote about a supplied word or phrase, or one custom text for all posts.
+Chrome extension for VK communities. Version 0.9.3 creates a finite batch of scheduled posts with your chosen community, artist and text source: Google Docs, a random internet quote about a supplied word or phrase, or one custom text for all posts.
+
+Startup recognizes the community UI without requiring the old profile button or Chrome's final resource-loading status. Existing matching tabs are activated without reloading. Startup failures distinguish login, CAPTCHA, an unrecognized UI and script-access errors. Diagnostics include a fresh `startupDiagnostic`; snapshots from older batches are excluded.
 
 Full download, installation, use and update instructions for new users: [USER_GUIDE.txt](USER_GUIDE.txt). The repository is private; a new user needs GitHub access from its owner.
 

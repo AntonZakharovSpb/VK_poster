@@ -92,6 +92,30 @@
         [new URL(settings.communityUrl).pathname,community?.path].includes(target.pathname.replace(/\/$/u,''));
     } catch { return false; }
   }
+  // Serialized into the page by chrome.scripting: do not reference extension globals.
+  function inspectCommunityPage(communityUrl) {
+    const visible=el=>!!el && !el.closest('[hidden],[aria-hidden="true"]') &&
+      getComputedStyle(el).display!=='none' && getComputedStyle(el).visibility!=='hidden' && el.getBoundingClientRect().width>0;
+    const any=selector=>[...document.querySelectorAll(selector)].some(visible);
+    const requested=new URL(communityUrl),path=location.pathname.replace(/\/$/u,'');
+    const name=[...document.querySelectorAll('[data-testid="group-name"],.group_name,#group_name,.page_name,h1')].find(visible)?.textContent.replace(/\s+/gu,' ').trim().slice(0,200)||'';
+    const publish=any('[data-testid="group_publish_block"],[data-testid="group_publish_create_button"],#group_manage_menu_manage,[data-testid="group_manage_menu_manage"],#post_field');
+    const community=publish || any('[data-testid="group-header"],#page_wall_posts,[data-testid="feed-items"],.wall_posts');
+    const login=any('#login_form,input[type="password"],form[action*="login"]');
+    const captcha=any('iframe[src*="captcha"],iframe[src*="challenge"],[data-testid*="captcha" i],input[name*="captcha"]');
+    const correctPath=path===requested.pathname.replace(/\/$/u,'') || /^\/(club|public|event)\d+$/u.test(requested.pathname);
+    let status='loading';
+    if(captcha)status='captcha';
+    else if(login || /^(?:id|login)\.vk\.com$/u.test(location.hostname))status='login';
+    else if(!['vk.ru','vk.com'].includes(location.hostname) || !correctPath)status='wrong-page';
+    else if(name && community)status='ready';
+    else if(document.readyState!=='loading' && document.body?.innerText.trim())status='unrecognized';
+    return {status,url:location.origin+location.pathname,readyState:document.readyState,title:document.title.slice(0,200),
+      name,publish,community,login,captcha,profile:any('#top_profile_link,#l_pr,[data-testid="header-profile-menu-button"]'),
+      testids:[...new Set([...document.querySelectorAll('[data-testid]')].map(el=>el.dataset.testid))].slice(0,100),
+      controls:[...document.querySelectorAll('button,[role="button"],h1')].filter(visible).slice(0,60).map(el=>({tag:el.tagName,
+        testid:el.dataset.testid,label:(el.getAttribute('aria-label')||el.textContent).replace(/\s+/gu,' ').trim().slice(0,120)}))};
+  }
   // chrome.scripting serializes this function; keep it self-contained.
   function resolveCommunity(communityUrl) {
     const requested = new URL(communityUrl);
@@ -99,9 +123,9 @@
     const numeric = requested.pathname.match(/^\/(?:club|public|event)(\d+)$/u)?.[1];
     if (!['vk.ru','vk.com'].includes(location.hostname) || (!numeric && path !== requested.pathname.replace(/\/$/u,'')))
       throw new Error('VK открыл другую страницу. Проверьте ссылку на сообщество.');
-    const heading = document.querySelector('[data-testid="group-name"],.group_name,#group_name,.page_name');
+    const heading = document.querySelector('[data-testid="group-name"],.group_name,#group_name,.page_name,h1');
     const name = heading?.textContent.replace(/\s+/gu,' ').trim();
-    if (!name || !document.querySelector('[data-testid="group_publish_block"],#group_manage_menu_manage,[data-testid="group_manage_menu_manage"],#page_wall_posts'))
+    if (!name || !document.querySelector('[data-testid="group_publish_block"],[data-testid="group_publish_create_button"],#group_manage_menu_manage,[data-testid="group_manage_menu_manage"],#page_wall_posts'))
       throw new Error('Не удалось подтвердить страницу сообщества. Войдите в VK и проверьте права на создание постов.');
     const ids = new Set();
     const add = id => { if (/^\d+$/u.test(id || '') && Number(id)>0) ids.add(id); };
@@ -128,5 +152,5 @@
     if (numeric && numeric !== id) throw new Error('ID открытого сообщества не совпадает со ссылкой в настройках.');
     return {owner:`-${id}`,path,name,origin:location.origin};
   }
-  globalThis.AZVK = {version:"0.9.2",defaults,normalizePostingSchedule,postingPlan,postingSlot,normalizeSettings,documentExport,loadSettings,matchesCommunity,resolveCommunity};
+  globalThis.AZVK = {version:"0.9.3",defaults,normalizePostingSchedule,postingPlan,postingSlot,normalizeSettings,documentExport,loadSettings,matchesCommunity,inspectCommunityPage,resolveCommunity};
 })();

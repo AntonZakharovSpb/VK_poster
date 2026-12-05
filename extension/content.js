@@ -1104,7 +1104,8 @@
       const claim = await message({type: 'claim'}); jobId = claim.jobId;
       log('Запуск в вашей текущей вкладке VK.');
       state.stage = 'login';
-      if (!all(document, '#top_profile_link,#l_pr,[data-testid="header-profile-menu-button"]').some(visible)) {
+      const pageState=AZVK.inspectCommunityPage((state.batch?.settings||settings).communityUrl||location.href);
+      if(pageState.status==='login' || (!pageState.publish && !all(document, '#top_profile_link,#l_pr,[data-testid="header-profile-menu-button"]').some(visible))) {
         throw new Error('Войдите в VK в этой вкладке, затем нажмите «Исправлено — повторить».');
       }
       if (state.batch?.settings && state.batch?.community) configure(state.batch.settings,state.batch.community);

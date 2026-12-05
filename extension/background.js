@@ -16,7 +16,10 @@ async function downloadDiagnostics(error,batchId) {
   const key=`${batchId||snapshot.batch?.id||''}:${error}`;
   if(snapshot.diagnosticDownload?.key===key && Date.now()-snapshot.diagnosticDownload.time<10000)return;
   if(!chrome.downloads?.download)return;
-  const data={time:new Date().toISOString(),error,batch:snapshot.batch,publicationAttempt:snapshot.publicationAttempt,lastDiagnostic:snapshot.lastDiagnostic};
+  const staleDiagnostic=snapshot.batch?.id && snapshot.lastDiagnostic?.batch?.id!==snapshot.batch.id;
+  const data={time:new Date().toISOString(),version:AZVK.version,error,batch:snapshot.batch,publicationAttempt:snapshot.publicationAttempt,
+    startupDiagnostic:snapshot.batch?.startupDiagnostic,
+    lastDiagnostic:staleDiagnostic?null:snapshot.lastDiagnostic,previousDiagnosticTime:staleDiagnostic?snapshot.lastDiagnostic?.time:undefined};
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})
     .formatToParts(new Date()).filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));
   const filename=`Tri-Sloga-diagnostics-${parts.year}-${parts.month}-${parts.day}_${parts.hour}-${parts.minute}-${parts.second}.json`;

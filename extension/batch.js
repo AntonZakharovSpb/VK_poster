@@ -28,13 +28,12 @@ async function readPendingPage(batch,check={}) {
     const deadline=Date.now()+45000;
     let ready=false;
     while(Date.now()<deadline) {
-      if((await chrome.tabs.get(tab.id)).status==='complete') {
-        try {
-          const [probe]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:wallPath=>
-            location.pathname===wallPath && new URLSearchParams(location.search).get('postponed')==='1' && !!document.body,args:[wallPath]});
-          if(probe?.result) {ready=true;break;}
-        }catch{}
-      }
+      try {
+        await chrome.tabs.get(tab.id);
+        const [probe]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:wallPath=>
+          location.pathname===wallPath && new URLSearchParams(location.search).get('postponed')==='1' && !!document.body,args:[wallPath]});
+        if(probe?.result) {ready=true;break;}
+      }catch{}
       await new Promise(resolve=>setTimeout(resolve,500));
     }
     if(!ready)throw new Error('Страница «Отложенные посты» не загрузилась. Проверьте VK и VPN.');
@@ -50,6 +49,32 @@ async function readPendingPage(batch,check={}) {
     try {await chrome.tabs.remove(tab.id);}catch{}
   }
 }
+async function waitForCommunityPage(tab,batchId,settings,{timeoutMs=45000,pollMs=500}={}) {
+  const started=Date.now();let last={status:'loading'},scriptError='';
+  while(Date.now()-started<timeoutMs) {
+    const {batch}=await chrome.storage.local.get('batch');
+    if(!batch?.enabled || batch.id!==batchId)throw new Error('Партия остановлена.');
+    try {
+      const info=await chrome.tabs.get(tab.id);
+      const [probe]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:AZVK.inspectCommunityPage,args:[settings.communityUrl]});
+      if(!probe?.result?.status)throw new Error('Проверка страницы не вернула состояние.');
+      last={...probe.result,tabStatus:info.status};scriptError='';
+    } catch(error) {scriptError=error.message;}
+    await batchSerial(async()=>{
+      const {batch:current}=await chrome.storage.local.get('batch');
+      if(current?.enabled && current.id===batchId)await chrome.storage.local.set({batch:{...current,
+        startupDiagnostic:{stage:'community readiness',time:new Date().toISOString(),elapsedMs:Date.now()-started,...last,scriptError}}});
+    });
+    if(last.status==='ready' && !scriptError)return last;
+    if(last.status==='login')throw new Error('VK просит войти в аккаунт. Войдите во вкладке сообщества и нажмите «Исправлено — повторить».');
+    if(last.status==='captcha')throw new Error('VK показывает CAPTCHA при открытии сообщества. Решите её во вкладке VK и нажмите «Исправлено — повторить».');
+    await new Promise(resolve=>setTimeout(resolve,pollMs));
+  }
+  if(scriptError)throw new Error('Не удалось прочитать вкладку VK: '+scriptError);
+  if(last.status==='unrecognized')throw new Error('VK открылся, но интерфейс сообщества не распознан. Найденные элементы страницы сохранены в диагностике.');
+  if(last.status==='wrong-page')throw new Error('Вместо сообщества открыта другая страница: '+last.url);
+  throw new Error('Страница сообщества не готова за 45 секунд. Состояние вкладки сохранено в диагностике.');
+}
 async function batchLaunch(id) {
   try {
     const {batch:startingBatch} = await chrome.storage.local.get('batch');
@@ -62,20 +87,7 @@ async function batchLaunch(id) {
       await chrome.storage.local.set({batch:{...batch,tabId:tab.id}}); return true;
     });
     if (!allowed) return;
-    const deadline = Date.now()+45000;
-    let loaded=false;
-    while(Date.now()<deadline) {
-      if ((await chrome.tabs.get(tab.id)).status==='complete') {
-        try {
-          const [probe]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:requestedPath=>
-            (location.pathname.replace(/\/$/u,'')===requestedPath || /^\/(club|public|event)\d+$/u.test(requestedPath)) && !!document.querySelector('#top_profile_link,[data-testid="header-profile-menu-button"],#login_form,input[type="password"]') &&
-            !!document.querySelector('[data-testid="group-name"],.group_name,#group_name,.page_name,#login_form,input[type="password"]'),args:[new URL(settings.communityUrl).pathname]});
-          if(probe?.result) {loaded=true;break;}
-        } catch {}
-      }
-      await new Promise(resolve=>setTimeout(resolve,500));
-    }
-    if (!loaded) throw new Error('VK не загрузился за 45 секунд. Проверьте соединение и VPN.');
+    await waitForCommunityPage(tab,id,settings);
     const [resolved]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:AZVK.resolveCommunity,args:[settings.communityUrl]});
     if (!resolved?.result?.owner) throw new Error('Не удалось определить сообщество.');
     const [injected]=await chrome.scripting.executeScript({target:{tabId:tab.id},files:['config.js','content.js']});

@@ -1,4 +1,4 @@
-AZ_vk_poster — Chrome extension 0.9.2
+AZ_vk_poster — Chrome extension 0.9.3
 
 Full new-user guide: ../USER_GUIDE.txt (Russian).
 Community/document links save immediately on input/paste and survive popup closure.
