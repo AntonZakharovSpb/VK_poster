@@ -187,11 +187,13 @@
   }
 
   function composerCandidates() {
-    const modern = all(document, '[data-testid="posting_modal_box"]').filter(visible).map(root => {
+    const modern = all(document, '[data-testid="posting_modal_box"],[role="dialog"],.box_layout').filter(visible).map(root => {
       const editor = all(root, '[contenteditable="true"],textarea').find(visible);
+      if(!root.matches('[data-testid="posting_modal_box"]') && (!control(root,/^(Далее|Опубликовать|Добавить в очередь|Запланировать)$/u).some(visible) ||
+          /коммент|ответ/iu.test(editor?.getAttribute('aria-label')||editor?.getAttribute('placeholder')||'')))return null;
       return editor ? {root, editor, publish: control(root, /^Опубликовать$/u).find(visible), modern: true} : null;
     }).filter(Boolean);
-    if (modern.length) return modern;
+    if (modern.length) return modern.filter(item=>!modern.some(other=>other!==item && item.root.contains(other.root)));
     const publishButtons = control(document, /^Опубликовать$/u).filter(visible);
     const result = [];
     for (const button of publishButtons) {
@@ -209,10 +211,18 @@
   }
   async function openComposer({unattended = false} = {}) {
     if (composerCandidates().length) throw new Error('Уже открыт редактор с черновиком. Завершите или закройте его перед запуском.');
-    const create = await until(() => all(document, '[data-testid="group_publish_create_button"]').find(visible), 'кнопка «Создать»');
+    const create = await until(() => {
+      const old=all(document,'[data-testid="group_publish_create_button"]').filter(visible);
+      const buttons=old.length?old:control(document,/^(Создать|Создать пост|Создать запись)$/u).filter(visible);
+      return buttons.length?one(buttons,'кнопка «Создать» сообщества'):null;
+    }, 'кнопка «Создать»');
     state.communityContext = !!create.closest('[data-testid="group_publish_block"]') &&
       location.pathname.replace(/\/$/u,'') === PATH && all(document,'[data-testid="group-name"],.group_name,#group_name,.page_name').some(el=>isCommunityName(el.textContent)) &&
       all(document,'[data-testid="group_manage_menu_manage"]').some(visible);
+    if(!state.communityContext) {
+      const resolved=AZVK.resolveCommunity(settings.communityUrl);
+      state.communityContext=resolved.owner===OWNER && resolved.path===PATH && isCommunityName(resolved.name);
+    }
     await click(create);
     const detect = () => {
       if (composerCandidates().length) return {editor: true};
@@ -601,7 +611,7 @@
   }
   async function advanceComposer() {
     if (!state.composer.modern) return;
-    const next = all(currentComposerRoot(), '[data-testid="posting_base_screen_next"]').find(visible);
+    const next = all(currentComposerRoot(), '[data-testid="posting_base_screen_next"]').find(visible) || control(currentComposerRoot(),/^Далее$/u).find(visible);
     if (!next) return;
     state.stage = 'next posting screen';
     await click(next);
@@ -620,7 +630,10 @@
     // Modern group publishing has no author selector. Its target is fixed by
     // the community admin Create block that opened this same posting dialog.
     return state.communityContext && state.composer?.modern && location.pathname.replace(/\/$/u,'') === PATH &&
-      root.dataset.testid === 'posting_modal_box' && !!root.querySelector('[data-testid="posting_submit_button"]');
+      (root.dataset.testid === 'posting_modal_box' && !!root.querySelector('[data-testid="posting_submit_button"]') ||
+        root.matches('[role="dialog"],.box_layout') &&
+        all(root,'a[href]').some(a=>new URL(a.href,location.href).pathname.replace(/\/$/u,'')===PATH) &&
+        control(root,/^(Опубликовать|Добавить в очередь|Запланировать)$/u).some(visible));
   }
   function parseSongs(html) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -855,6 +868,15 @@
   }
   function scheduledPosts(root) {
     const posts=all(root,`[data-testid="post"],.wall_item,[id^="post${OWNER}_"],[data-post-id^="${OWNER}_"]`).filter(visible);
+    if(!posts.length) {
+      for(const button of control(root,/^Опубликовать сейчас$/u).filter(visible)) {
+        let parent=button.parentElement;
+        for(let depth=0;parent && parent!==document.body && depth<14;depth++,parent=parent.parentElement) {
+          if(control(parent,/^Опубликовать сейчас$/u).filter(visible).length>1)break;
+          if(pendingPostDate(parent)!==null) {posts.push(parent);break;}
+        }
+      }
+    }
     return posts.filter(post=>!posts.some(other=>other!==post && other.contains(post)));
   }
   function pendingRoot() {

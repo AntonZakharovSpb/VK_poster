@@ -25,6 +25,22 @@ class ReadinessPageTests(unittest.TestCase):
         community=self.page.evaluate("AZVK.resolveCommunity('https://vk.ru/tri_sloga_band')")
         self.assertEqual(community['owner'],'-220995299')
 
+    def test_december_community_without_any_testids_is_ready(self):
+        result=self.inspect('<h1>Три Слога</h1><button>Вы подписаны</button><button>Создать</button><a href=/wall-220995299>Посты</a>')
+        self.assertEqual(result['status'],'ready')
+        self.assertTrue(result['publish'])
+        self.assertEqual(self.page.evaluate("AZVK.resolveCommunity('https://vk.ru/tri_sloga_band').owner"),'-220995299')
+
+    def test_permalink_owner_requires_matching_community_author_link(self):
+        self.inspect('''<h1>Три Слога</h1><button>Создать</button>
+          <section><a href=/tri_sloga_band>Три Слога</a><a href=/wall-220995299_200>5 декабря 2026</a></section>
+          <section><a href=/other>Другой автор</a><a href=/wall-999_2>4 декабря 2026</a></section>''')
+        self.assertEqual(self.page.evaluate("AZVK.resolveCommunity('https://vk.ru/tri_sloga_band').owner"),'-220995299')
+
+    def test_multiple_create_buttons_do_not_bypass_identity_check(self):
+        result=self.inspect('<h1>Три Слога</h1><button>Создать</button><button>Создать</button>')
+        self.assertEqual(result['status'],'unrecognized')
+
     def test_login_and_captcha_are_distinct_from_network_timeout(self):
         self.assertEqual(self.inspect('<form id=login_form><input type=password></form>')['status'],'login')
         self.assertEqual(self.inspect('<iframe src=/captcha></iframe>')['status'],'captcha')
@@ -44,6 +60,22 @@ class ReadinessPageTests(unittest.TestCase):
         result=self.page.evaluate('TriSloga.run({automatic:true})')
         self.assertTrue(result['success'],result)
         self.assertEqual(self.page.evaluate('publishCount'),1)
+
+    def test_create_and_dialog_detected_without_community_testids(self):
+        self.workflow_fixture()
+        self.page.evaluate('''()=>{
+          for(const el of document.querySelectorAll('[data-testid]'))
+            if(/^(group|posting_modal_box)/u.test(el.dataset.testid))el.removeAttribute('data-testid');
+        }''')
+        result=self.page.evaluate('TriSloga.openComposer({unattended:true}).then(c=>({modern:c.modern,context:TriSloga.state.communityContext}))')
+        self.assertTrue(result['modern'])
+        self.assertTrue(result['context'])
+
+    def test_queue_dates_detected_without_post_testids(self):
+        self.content('''<h2>Отложенные посты 1</h2><section><div>Три Слога</div><span>8 дек 2026 в 16:23</span><p>Текст</p><button>Опубликовать сейчас</button></section>''')
+        self.page.evaluate("history.replaceState(null,'','/wall-220995299?postponed=1')")
+        self.assertEqual(self.page.evaluate('TriSloga.scheduledPosts(document).length'),1)
+        self.assertEqual(self.page.evaluate('TriSloga.latestPendingDate()'),1796736180000)
 
 class ReadinessBackgroundTests(unittest.TestCase):
     setUpClass=classmethod(test_batch.BatchBackgroundTests.setUpClass.__func__)

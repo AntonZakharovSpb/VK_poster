@@ -99,7 +99,8 @@
     const any=selector=>[...document.querySelectorAll(selector)].some(visible);
     const requested=new URL(communityUrl),path=location.pathname.replace(/\/$/u,'');
     const name=[...document.querySelectorAll('[data-testid="group-name"],.group_name,#group_name,.page_name,h1')].find(visible)?.textContent.replace(/\s+/gu,' ').trim().slice(0,200)||'';
-    const publish=any('[data-testid="group_publish_block"],[data-testid="group_publish_create_button"],#group_manage_menu_manage,[data-testid="group_manage_menu_manage"],#post_field');
+    const create=[...document.querySelectorAll('button,[role="button"]')].filter(visible).filter(el=>/^(Создать|Создать пост|Создать запись)$/u.test((el.getAttribute('aria-label')||el.textContent).replace(/\s+/gu,' ').trim()));
+    const publish=any('[data-testid="group_publish_block"],[data-testid="group_publish_create_button"],#group_manage_menu_manage,[data-testid="group_manage_menu_manage"],#post_field') || create.length===1;
     const community=publish || any('[data-testid="group-header"],#page_wall_posts,[data-testid="feed-items"],.wall_posts');
     const login=any('#login_form,input[type="password"],form[action*="login"]');
     const captcha=any('iframe[src*="captcha"],iframe[src*="challenge"],[data-testid*="captcha" i],input[name*="captcha"]');
@@ -113,8 +114,9 @@
     return {status,url:location.origin+location.pathname,readyState:document.readyState,title:document.title.slice(0,200),
       name,publish,community,login,captcha,profile:any('#top_profile_link,#l_pr,[data-testid="header-profile-menu-button"]'),
       testids:[...new Set([...document.querySelectorAll('[data-testid]')].map(el=>el.dataset.testid))].slice(0,100),
+      relevantLinks:[...document.querySelectorAll('a[href]')].map(el=>el.getAttribute('href')).filter(href=>/^(?:https:\/\/vk\.(?:ru|com))?\/(?:wall-|albums?-|club\d|public\d|event\d)/u.test(href)).slice(0,60),
       controls:[...document.querySelectorAll('button,[role="button"],h1')].filter(visible).slice(0,60).map(el=>({tag:el.tagName,
-        testid:el.dataset.testid,label:(el.getAttribute('aria-label')||el.textContent).replace(/\s+/gu,' ').trim().slice(0,120)}))};
+        testid:el.dataset.testid,classes:el.className,label:(el.getAttribute('aria-label')||el.textContent).replace(/\s+/gu,' ').trim().slice(0,120)}))};
   }
   // chrome.scripting serializes this function; keep it self-contained.
   function resolveCommunity(communityUrl) {
@@ -125,7 +127,9 @@
       throw new Error('VK открыл другую страницу. Проверьте ссылку на сообщество.');
     const heading = document.querySelector('[data-testid="group-name"],.group_name,#group_name,.page_name,h1');
     const name = heading?.textContent.replace(/\s+/gu,' ').trim();
-    if (!name || !document.querySelector('[data-testid="group_publish_block"],[data-testid="group_publish_create_button"],#group_manage_menu_manage,[data-testid="group_manage_menu_manage"],#page_wall_posts'))
+    const create=[...document.querySelectorAll('button,[role="button"]')].filter(el=>!el.closest('[hidden],[aria-hidden="true"]') && el.getBoundingClientRect().width>0 &&
+      /^(Создать|Создать пост|Создать запись)$/u.test((el.getAttribute('aria-label')||el.textContent).replace(/\s+/gu,' ').trim()));
+    if (!name || (!document.querySelector('[data-testid="group_publish_block"],[data-testid="group_publish_create_button"],#group_manage_menu_manage,[data-testid="group_manage_menu_manage"],#page_wall_posts') && create.length!==1))
       throw new Error('Не удалось подтвердить страницу сообщества. Войдите в VK и проверьте права на создание постов.');
     const ids = new Set();
     const add = id => { if (/^\d+$/u.test(id || '') && Number(id)>0) ids.add(id); };
@@ -145,6 +149,20 @@
       const post = wall?.querySelector('[id^="post-"],[data-post-id^="-"]');
       add((post?.id || post?.getAttribute('data-post-id') || '').match(/^(?:post)?-(\d+)_/u)?.[1]);
     }
+    if(!ids.size) {
+      // A post permalink is usable only beside an author link to this community.
+      for(const link of document.querySelectorAll('a[href]')) {
+        let url;try{url=new URL(link.getAttribute('href'),location.href);}catch{continue;}
+        const id=url.pathname.match(/^\/wall-(\d+)_\d+$/u)?.[1];
+        if(!id || !['vk.ru','vk.com'].includes(url.hostname))continue;
+        let parent=link.parentElement;
+        for(let depth=0;parent && parent!==document.body && depth<5;depth++,parent=parent.parentElement) {
+          const links=[...parent.querySelectorAll('a[href]')].map(el=>{try{return new URL(el.getAttribute('href'),location.href);}catch{return null;}}).filter(Boolean);
+          if(links.some(a=>['vk.ru','vk.com'].includes(a.hostname) && a.pathname.replace(/\/$/u,'')===path) &&
+            links.filter(a=>/^\/wall-\d+_\d+$/u.test(a.pathname)).every(a=>a.pathname.startsWith(`/wall-${id}_`))) {add(id);break;}
+        }
+      }
+    }
     // A numeric community URL also works for empty walls and VK's vanity-name redirects.
     if (!ids.size && numeric) add(numeric);
     if (ids.size !== 1) throw new Error('Не удалось однозначно определить ID сообщества. Используйте ссылку https://vk.ru/club<ID>.');
@@ -152,5 +170,5 @@
     if (numeric && numeric !== id) throw new Error('ID открытого сообщества не совпадает со ссылкой в настройках.');
     return {owner:`-${id}`,path,name,origin:location.origin};
   }
-  globalThis.AZVK = {version:"0.9.3",defaults,normalizePostingSchedule,postingPlan,postingSlot,normalizeSettings,documentExport,loadSettings,matchesCommunity,inspectCommunityPage,resolveCommunity};
+  globalThis.AZVK = {version:"0.9.4",defaults,normalizePostingSchedule,postingPlan,postingSlot,normalizeSettings,documentExport,loadSettings,matchesCommunity,inspectCommunityPage,resolveCommunity};
 })();
