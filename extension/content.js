@@ -383,6 +383,15 @@
     const picker = nativePhotoPicker();
     return picker ? nativePhotoCards(picker) : [];
   }
+  function photoImageKeys(root) {
+    const images=[...(root.matches?.('img,[style*="background-image"]')?[root]:[]),...all(root,'img,[style*="background-image"]')];
+    const keys=[];
+    for(const image of images) {
+      const urls=[image.currentSrc,image.getAttribute('src'),...(image.style.backgroundImage||'').matchAll(/url\(["']?([^"')]+)["']?\)/gu)].map(value=>typeof value==='string'?value:value?.[1]).filter(Boolean);
+      for(const raw of urls) {try{const url=new URL(raw,location.href);if(/^https?:$/u.test(url.protocol))keys.push(url.origin+url.pathname);}catch{}}
+    }
+    return [...new Set(keys)];
+  }
   function nativePhotoPreviews(root) {
     if (!root) return [];
     const candidates = all(root, '[data-attachment-type="photo"],.page_preview_photo,[data-testid="primary-attachment-photo"],[data-testid="post-editor-photo"],[data-testid="photo-attachment"],[data-testid="posting_preview_attachment_item"],[data-testid="posting_attachment_item"]')
@@ -397,7 +406,16 @@
         }
       }
     }
-    return candidates.filter(el => !candidates.some(other => other !== el && other.contains(el)))
+    if(!candidates.length && state.photoAttached && state.photoSelectionVerified===state.photo?.id && state.photoEvidence?.length) {
+      for(const image of all(root,'img,[style*="background-image"]').filter(visible)) {
+        if(image.closest('[data-azvk-audio],[data-audio-id],[data-testid*="audio"]'))continue;
+        if(photoImageKeys(image).some(key=>state.photoEvidence.includes(key))) {
+          const identified=image.closest('[data-photo-id],[data-id],a[href*="photo"]');
+          candidates.push(identified && root.contains(identified)?identified:image);
+        }
+      }
+    }
+    return [...new Set(candidates)].filter(el => !candidates.some(other => other !== el && other.contains(el)))
       .filter(el => {
         const ids = [el, ...all(el, '[data-photo-id],[data-id],a[href*="photo"]')].map(photoId).filter(Boolean);
         return !ids.length || ids.every(id => state.photo.nativeGrid ? id.startsWith(OWNER + '_') : id === state.photo.id);
@@ -472,6 +490,7 @@
     }, 'прикреплённая фотография из VK', 30000);
     state.photoAttached = true;
     state.photoSelectionVerified = state.photo.id;
+    state.photoEvidence=nativePhotoPreviews(currentComposerRoot()).flatMap(photoImageKeys);
     log('Оригинальная фотография сообщества прикреплена из VK без скачивания и повторной загрузки.');
   }
   function photoAttachments(root) {
@@ -686,12 +705,14 @@
     await delay(300);
   }
   function authorVerified(root) {
-    const controls = all(root, '[data-testid*="author"],[data-testid*="publisher"],[data-testid*="owner"],.post_from_group,.submit_post_from')
-      .filter(el=>visible(el) && !/coowners|coauthors/u.test(el.dataset.testid || ''));
+    const known=all(root,'[data-testid*="author"],[data-testid*="publisher"],[data-testid*="owner"],.post_from_group,.submit_post_from');
+    const semantic=all(root,'[aria-label]').filter(el=>/автор|имени/iu.test(el.getAttribute('aria-label')));
+    const controls = [...new Set([...known,...semantic])]
+      .filter(el=>visible(el) && !/coowners|coauthors/u.test(el.dataset.testid || '') && !/соавтор/iu.test(label(el)));
     if (controls.length) return controls.some(el => {
       const owner = el.getAttribute('data-owner-id');
       if (owner) return owner === OWNER;
-      return isCommunityName(el.textContent) ||
+      return isCommunityName(el.textContent) || isCommunityName(label(el).replace(/^(?:Автор(?: публикации)?|От имени)\s*:?\s*/iu,'')) ||
         all(el, 'a[href]').some(a => new URL(a.href, location.href).pathname.replace(/\/$/u,'') === PATH);
     });
     // Modern group publishing has no author selector. Its target is fixed by
@@ -699,7 +720,6 @@
     return state.communityContext && state.composer?.modern && location.pathname.replace(/\/$/u,'') === PATH &&
       (root.dataset.testid === 'posting_modal_box' && !!root.querySelector('[data-testid="posting_submit_button"]') ||
         root.matches('[role="dialog"],.box_layout') &&
-        all(root,'a[href]').some(a=>new URL(a.href,location.href).pathname.replace(/\/$/u,'')===PATH) &&
         control(root,/^(Опубликовать|Добавить в очередь|Запланировать)$/u).some(visible));
   }
   function parseSongs(html) {
@@ -856,6 +876,8 @@
     return {version: AZVK.version, time: new Date().toISOString(), stage: state.stage, error,
       batch:state.batch ? {id:state.batch.id,amount:state.batch.amount,completed:state.batch.completed,intervalSeconds:state.batch.intervalSeconds,postingPlan:state.batch.postingPlan} : null,
       plannedAt:state.plannedAt,captchaPaused:!!state.captchaPaused,verification:state.verification,audioSearch:state.audioSearch,
+      attachmentCheck:state.attachmentCheck,photoEvidence:state.photoEvidence,
+      composerImages:currentComposerRoot()?photoImageKeys(currentComposerRoot()).slice(0,20):[],
       queueScan:state.queueScan,
       scheduledPostHeaders:scheduledPosts(document).slice(0,40).map(post=>({id:post.id,
         header:normalize(post.querySelector('.post_header,[data-testid="post-header"],.post_date')?.textContent||'').slice(0,180),
@@ -1045,6 +1067,13 @@
     // Retain the dialog rather than a nested day grid, so time controls are included.
     return roots.find(root=>!roots.some(other=>other!==root && other.contains(root)));
   }
+  function scheduleSummary(root) {
+    if(!root)return null;
+    const old=all(root,'[data-testid="posting_postponed_button"],[data-testid="posting_postponed_cell_title"]').find(visible);
+    if(old)return old.closest('button,[role="button"]')||old;
+    const buttons=all(root,'button,[role="button"]').filter(el=>visible(el)&&parsePostDate(label(el))!==null);
+    return buttons.length===1?buttons[0]:null;
+  }
   async function selectCalendarDate(timestamp) {
     const target=dateParts(timestamp),wanted=+target.year*12+(+target.month-1);
     let calendar=calendarPopup();
@@ -1065,11 +1094,11 @@
       .filter(({text})=>{const match=text.match(dayPattern);return match&&match[1].toLocaleLowerCase('ru').startsWith(monthRoots[+target.month-1]);}).map(({cell})=>cell);
     await click(one(days,'день публикации в календаре'));await delay(250);
     let root=currentComposerRoot();
-    let summary=all(root,'[data-testid="posting_postponed_button"],[data-testid="posting_postponed_cell_title"]').find(visible);
+    let summary=scheduleSummary(root);
     const time=`${target.hour}:${target.minute}`;
     if(!normalize(summary?.textContent).includes(time)) {
       calendar=calendarPopup();
-      if(!calendar) {await click(one(all(root,'[data-testid="posting_postponed_button"]'),'дата публикации'));calendar=await until(calendarPopup,'календарь времени');}
+      if(!calendar) {await click(one([scheduleSummary(root)],'дата публикации'));calendar=await until(calendarPopup,'календарь времени');}
       for(const [count,value,name] of [[24,+target.hour,'час'],[60,+target.minute,'минута']]) {
         const selects=all(calendar,'select').filter(select=>select.options.length===count && [...select.options].every(option=>/^\d{1,2}$/u.test(option.value)));
         if(selects.length===1) {
@@ -1092,18 +1121,19 @@
         }
       }
       await delay(250);root=currentComposerRoot();
-      summary=all(root,'[data-testid="posting_postponed_button"],[data-testid="posting_postponed_cell_title"]').find(visible);
+      summary=scheduleSummary(root);
     }
-    await until(()=>parsePostDate(summary?.textContent)===timestamp,'выбранная дата и время на кнопке VK');
+    await until(()=>parsePostDate(scheduleSummary(currentComposerRoot())?.textContent)===timestamp,'выбранная дата и время на кнопке VK');
     // Close the popover by toggling its own date button, without submitting.
-    if(calendarPopup()) {await click(one(all(root,'[data-testid="posting_postponed_button"]'),'закрытие календаря'));await delay(150);}
-    return one(all(currentComposerRoot(),'[data-testid="posting_postponed_publish_button"]').filter(visible),'кнопка «Добавить в очередь»');
+    if(calendarPopup()) {await click(one([scheduleSummary(root)],'закрытие календаря'));await delay(150);}
+    const queue=all(currentComposerRoot(),'[data-testid="posting_postponed_publish_button"]').filter(visible);
+    return one(queue.length?queue:control(currentComposerRoot(),/^Добавить в очередь$/iu),'кнопка «Добавить в очередь»');
   }
   async function prepareScheduledSubmission(timestamp) {
     state.stage='schedule date';
     let root=currentComposerRoot();
     const options=control(root,/^(Запланировать|Отложить|Запланировать публикацию)$/u).filter(visible);
-    const dateButtons=all(root,'[data-testid="posting_postponed_button"]').filter(visible);
+    const dateButtons=scheduleSummary(root)?[scheduleSummary(root)]:[];
     const schedule=dateButtons.length ? one(dateButtons,'дата публикации') : options.length ? one(options,'кнопка планирования') : one(all(root,'button,[role="button"]').filter(el=>visible(el)&&/запланировать|время публикации|дата публикации/iu.test(el.getAttribute('aria-label')||el.getAttribute('title')||'')),'настройка даты публикации');
     await click(schedule);
     const dateRoot=await until(()=>calendarPopup() || all(document,'[role="dialog"],.box_layout').filter(visible)
@@ -1182,6 +1212,7 @@
     state.scheduleRunId = options.scheduleRunId || null;
     state.photoAttached = false; state.audioSelectionVerified = null; state.communityContext = false;
     state.photo = null;
+    state.photoEvidence=[];state.attachmentCheck=null;
     state.audio = null;
     state.sourceAudio = null;
     state.audioSearch=null;
@@ -1219,7 +1250,9 @@
       if (!settings.noAudio) await attachAudio();
       state.stage = 'verify';
       const root = currentComposerRoot();
-      if (photoAttachments(root).length !== 1 || (!settings.noAudio && (audioAttachments(root).length !== 1 || isExcludedAudio(state.audio)))) throw new Error('Вложения не удалось проверить. Пост оставлен в редакторе.');
+      const audioCount=settings.noAudio?0:audioAttachments(root).length,photoCount=photoAttachments(root).length;
+      state.attachmentCheck={photos:photoCount,audio:audioCount,audioRequired:!settings.noAudio};
+      if (photoCount !== 1 || (!settings.noAudio && (audioCount !== 1 || isExcludedAudio(state.audio)))) throw new Error(`Вложения не удалось проверить: фото — ${photoCount}, аудио — ${audioCount}. Пост оставлен в редакторе.`);
       if (!options.automatic) { log('Пост подготовлен. Проверьте автора и вложения, затем опубликуйте в VK вручную.'); return; }
       if (!authorVerified(root)) throw new Error(`Не удалось подтвердить автора «${NAME}». Пост оставлен в редакторе. Проверьте автора; отправьте диагностику для настройки.`);
       if (state.stopped) throw new Error('Остановлено пользователем.');
