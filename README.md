@@ -1,10 +1,12 @@
 # AZ_vk_poster
 
-Chrome extension for VK communities. Version 0.9.4 creates a finite batch of scheduled posts with your chosen community, artist and text source: Google Docs, a random internet quote about a supplied word or phrase, or one custom text for all posts.
+Chrome extension for VK communities. Version 0.9.5 creates a finite batch of scheduled posts with your chosen community, artist and text source: Google Docs, a random internet quote about a supplied word or phrase, or one custom text for all posts.
 
 Startup recognizes the community UI without requiring the old profile button or Chrome's final resource-loading status. Existing matching tabs are activated without reloading. Startup failures distinguish login, CAPTCHA, an unrecognized UI and script-access errors. Diagnostics include a fresh `startupDiagnostic`; snapshots from older batches are excluded.
 
 When VK omits test IDs, community detection and the Create button use visible headings/actions; editor dialogs use roles and controls. Queue cards can be identified by their scheduled date and Publish now action. Community IDs remain verified through community links or author-associated post permalinks, and ambiguous targets stop the batch.
+
+Photo selection also recognizes **Выбрать из ВКонтакте → Фото VK** by visible labels. Without photo test IDs, only selectable image cards after **Все фотографии** are eligible, and only while the picker indicates community ownership with **К моим фото**. The attached preview must still be verified; photos are never downloaded and uploaded again.
 
 Full download, installation, use and update instructions for new users: [USER_GUIDE.txt](USER_GUIDE.txt). The repository is private; a new user needs GitHub access from its owner.
 

@@ -318,9 +318,20 @@
     }
     // Modern VK cards expose no photo ID. The owner switch points to personal
     // photos only while the picker currently shows the community's photos.
-    const ownerSwitch = root.querySelector('[data-testid="posting_photo_picker_switch_owner"]');
+    const ownerSwitch = root.querySelector('[data-testid="posting_photo_picker_switch_owner"]') ||
+      all(root,'button,a,span,[role="button"]').find(el=>visible(el)&&normalize(el.textContent)==='К моим фото');
     if (state.communityContext && normalize(ownerSwitch?.textContent || '') === 'К моим фото') {
-      all(root, '[data-testid="posting_photo_picker_photos_item"]').forEach((card, index) => {
+      let grid=all(root,'[data-testid="posting_photo_picker_photos_item"]');
+      if(!grid.length) {
+        const heading=all(root,'h2,h3,h4,span,div').find(el=>visible(el)&&normalize(el.textContent)==='Все фотографии');
+        if(heading) {
+          grid=all(root,'button,[role="button"],[role="checkbox"],label').filter(el=>visible(el)&&
+            !!(heading.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING) &&
+            !!el.querySelector('img,[style*="background-image"]') && !el.closest('a[href*="album"]') && !el.querySelector('a[href*="album"]'));
+          grid=grid.filter(el=>!grid.some(inner=>inner!==el&&el.contains(inner)));
+        }
+      }
+      grid.forEach((card, index) => {
         if (!visible(card)) return;
         const ids = [card, ...all(card, '[data-photo-id],[data-id],a[href*="photo"]')].map(photoId).filter(Boolean);
         if (ids.length) return; // Explicit IDs must pass the owner check above.
@@ -334,7 +345,8 @@
     const roots = all(document, '[role="dialog"],.box_layout').filter(root => visible(root) &&
       root.dataset.testid !== 'dropdownactionsheet' && !root.querySelector('[data-testid="posting_base_screen_select_photo_vk"]') &&
       !root.contains(state.composer.editor) && !root.querySelector('[contenteditable="true"],[data-testid="posting_base_screen_next"],[data-testid="posting_submit_button"]') &&
-      root.querySelector('[data-photo-id],a[href*="photo"],a[href*="album"],[data-testid*="photo"],[data-testid*="album"]'));
+      (root.querySelector('[data-photo-id],a[href*="photo"],a[href*="album"],[data-testid*="photo"],[data-testid*="album"]') ||
+        /Прикрепление фотографии|Выбрать фотографии/iu.test(root.textContent) && root.querySelector('img,[style*="background-image"]')));
     const inner = roots.filter(root => !roots.some(other => other !== root && root.contains(other)));
     if (inner.length > 1) throw new Error('Открыто несколько окон выбора фотографии.');
     return inner[0];
@@ -370,6 +382,15 @@
     const candidates = all(root, '[data-attachment-type="photo"],.page_preview_photo,[data-testid="primary-attachment-photo"],[data-testid="post-editor-photo"],[data-testid="photo-attachment"],[data-testid="posting_preview_attachment_item"],[data-testid="posting_attachment_item"]')
       .filter(el => el.dataset.testid !== 'posting_attachment_item' || !!el.querySelector('[data-testid="posting_attachment_photo_item_remove"]'))
       .filter(visible).filter(el => !el.querySelector('video,[data-attachment-type="video"]'));
+    if(!candidates.length) {
+      for(const remove of control(root,/^Удалить(?: (?:фото(?:графию)?|вложение))?$/iu).filter(visible)) {
+        let parent=remove.parentElement;
+        for(let depth=0;parent && parent!==root && depth<5;depth++,parent=parent.parentElement) {
+          if(parent.matches('[data-audio-id],[data-testid*="audio"]') || parent.querySelector('video,audio,[data-audio-id],[data-testid*="audio"],a[href*="/audio"]'))break;
+          if(parent.querySelector('img,[style*="background-image"]')) {candidates.push(parent);break;}
+        }
+      }
+    }
     return candidates.filter(el => !candidates.some(other => other !== el && other.contains(el)))
       .filter(el => {
         const ids = [el, ...all(el, '[data-photo-id],[data-id],a[href*="photo"]')].map(photoId).filter(Boolean);
@@ -380,12 +401,15 @@
     state.stage = 'choose photo from VK';
     const root = currentComposerRoot();
     if (!root) throw new Error('Редактор VK закрыт. Откройте сообщество и нажмите «Исправлено — повторить».');
-    const existing = all(root, '[data-testid="posting_base_screen_select_from_vk"]').map(el => el.closest('button,[role="button"]') || el).filter(visible);
+    let existing = all(root, '[data-testid="posting_base_screen_select_from_vk"]').map(el => el.closest('button,[role="button"]') || el).filter(visible);
+    if(!existing.length)existing=control(root,/^Выбрать из (?:ВКонтакте|VK|ВК)$/iu).filter(visible);
     await click(existing.length ? one(existing, 'выбор фото из VK') : await attachmentControl('photo'));
     const photoOption = await until(() => {
       const exact = all(document, '[data-testid="posting_base_screen_select_photo_vk"]').filter(visible)
         .map(el => el.closest('button,[role="button"]') || el);
       if (exact.length) return one(exact, 'пункт «Фото VK»');
+      const named=control(document,/^Фото\s*(?:VK|ВК)$/iu).filter(visible);
+      if(named.length)return one(named,'пункт «Фото VK»');
       const menus = all(document, '[role="menu"],[data-testid="dropdownactionsheet"]').filter(visible);
       const options = menus.flatMap(menu => control(menu, /^(Фото VK|Фотография|Фотографии|Фото)$/u)).filter(visible);
       return options.length ? one(options, 'пункт «Фото VK»') : null;
