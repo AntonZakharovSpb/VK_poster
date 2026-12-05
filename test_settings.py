@@ -193,7 +193,7 @@ class SettingsPageTests(unittest.TestCase):
           TriSloga.state.composer={root:editor,editor:editor.querySelector('[contenteditable]'),modern:true};
           document.querySelector('[data-testid=posting_audio_search_audio_input]').oninput=e=>{
             queries.push(e.target.value);rows.replaceChildren();
-            const results=e.target.value===options.artist ? options.artistResults : e.target.value==='Три слога' ? options.fallbackResults : options.titleResults;
+            const results=!e.target.value ? options.fallbackResults : e.target.value===options.artist ? options.artistResults : options.titleResults;
             for(const [artist,title,id] of results){
               const row=document.createElement('div');row.dataset.testid='posting_audio_audio_track_row';
               if(id)row.dataset.audioId=id;
@@ -210,6 +210,11 @@ class SettingsPageTests(unittest.TestCase):
             for(const selector of ['[data-testid=music-cell-title]','[data-testid=music-cell-artists]'])preview.append(row.querySelector(selector).cloneNode(true));
             editor.append(preview);picker.hidden=true;
           };
+          if(options.fallbackResults.length){
+            TriSloga.state.communityContext=true;
+            picker.insertAdjacentHTML('afterbegin','<span role=button>К моей музыке</span>');
+            const search=picker.querySelector('input');search.value='';search.dispatchEvent(new Event('input'));queries=[];
+          }
         }''',{'title':title,'titleResults':title_results,'artistResults':artist_results,'random':random,'artist':artist,'fallbackResults':fallback_results or []})
 
     def test_matching_document_title_is_preferred_over_random_artist_tracks(self):
@@ -238,7 +243,7 @@ class SettingsPageTests(unittest.TestCase):
         self.music_search_fixture(None,[],[['Друзья Тимофея','First'],['Other','Second']],artist='Неверное имя',
                                   fallback_results=[['Три слога','First allowed'],['Три слога','Second allowed']])
         self.page.evaluate('TriSloga.attachAudio()')
-        self.assertEqual(self.page.evaluate('queries'),['Неверное имя','Три слога'])
+        self.assertEqual(self.page.evaluate('queries'),['Неверное имя',''])
         self.assertEqual(self.page.evaluate('TriSloga.state.audio.title'),'Second allowed')
         self.assertEqual(self.page.evaluate('TriSloga.state.audio.artist'),'Три слога')
         self.assertTrue(self.page.evaluate('sentMessages.some(msg=>msg.type==="artistWarning")'))
@@ -248,7 +253,7 @@ class SettingsPageTests(unittest.TestCase):
     def test_entirely_empty_music_search_stops_without_attaching_a_track(self):
         self.music_search_fixture('',[],[])
         error=self.page.evaluate('async()=>{try{await TriSloga.attachAudio()}catch(e){return e.message}}')
-        self.assertIn('песни группы Три слога',error)
+        self.assertIn('аудиозаписи сообщества',error)
         self.assertEqual(self.page.locator('[data-testid=posting_audio_select_audio_selected]').count(),0)
         self.assertIsNone(self.page.evaluate('TriSloga.state.audioSelectionVerified'))
 

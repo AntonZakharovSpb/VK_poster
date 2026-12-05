@@ -154,15 +154,21 @@
     for (const row of all(scope, '[data-audio-id],.audio_row[data-full-id]')) {
       const id = row.dataset.audioId || row.dataset.fullId;
       if (!id?.startsWith(OWNER + '_') || !visible(row) || row.closest('[data-testid="post"],.wall_item')) continue;
-      const title = normalize(row.querySelector('[data-testid="MusicTrackRow_Title"],.audio_row__title_inner,.audio_row__title')?.textContent);
-      const artist = normalize(row.querySelector('[data-testid="MusicTrackRow_Authors"],.audio_row__performer')?.textContent);
-      const duration = normalize(row.querySelector('[data-testid="MusicTrackRow_Duration"],.audio_row__duration')?.textContent);
+      const {title,artist,duration}=audioMetadata(row);
       if (title) result.set(id, {id, title, artist, duration});
     }
     return [...result.values()];
   }
+  function communitySection(name) {
+    const old=all(document,`[data-testid="group_tab_${name}"]`).find(visible);
+    if(old)return old;
+    const pattern=name==='audios'?/^Музыка$/iu:/^(Посты|Записи|Стена)$/iu;
+    const tabs=control(document,pattern).filter(el=>visible(el) && (el.tagName==='BUTTON' || el.getAttribute('role')==='tab' ||
+      (el.tagName==='A' && new URL(el.href,location.href).pathname.replace(/\/$/u,'')===PATH)));
+    return tabs.length===1?tabs[0]:null;
+  }
   async function section(name) {
-    const tab = await until(() => all(document, `[data-testid="group_tab_${name}"]`).find(visible), `вкладка ${name}`);
+    const tab = await until(() => communitySection(name), `вкладка ${name}`);
     await click(tab);
     await delay(1000);
     if (location.pathname.replace(/\/$/u,'') !== PATH) throw new Error('VK открыл другую страницу. Откройте сообщество и запустите снова.');
@@ -170,7 +176,7 @@
   async function collectMedia() {
     state.stage = 'community music';
     state.audio = {id:null,title:state.songTitle || '',artist:settings.artist};
-    if (!all(document,'[data-testid="group_tab_audios"]').some(visible)) {
+    if (!communitySection('audios')) {
       log('В сообществе нет вкладки музыки. Использую поиск выбранного исполнителя.');
       return;
     }
@@ -219,7 +225,7 @@
     state.communityContext = !!create.closest('[data-testid="group_publish_block"]') &&
       location.pathname.replace(/\/$/u,'') === PATH && all(document,'[data-testid="group-name"],.group_name,#group_name,.page_name').some(el=>isCommunityName(el.textContent)) &&
       all(document,'[data-testid="group_manage_menu_manage"]').some(visible);
-    if(!state.communityContext) {
+    if(!state.communityContext && !create.dataset.testid) {
       const resolved=AZVK.resolveCommunity(settings.communityUrl);
       state.communityContext=resolved.owner===OWNER && resolved.path===PATH && isCommunityName(resolved.name);
     }
@@ -386,7 +392,7 @@
       for(const remove of control(root,/^Удалить(?: (?:фото(?:графию)?|вложение))?$/iu).filter(visible)) {
         let parent=remove.parentElement;
         for(let depth=0;parent && parent!==root && depth<5;depth++,parent=parent.parentElement) {
-          if(parent.matches('[data-audio-id],[data-testid*="audio"]') || parent.querySelector('video,audio,[data-audio-id],[data-testid*="audio"],a[href*="/audio"]'))break;
+          if(parent.matches('[data-audio-id],[data-testid*="audio"],[data-azvk-audio]') || parent.querySelector('video,audio,[data-audio-id],[data-testid*="audio"],[data-azvk-audio],a[href*="/audio"]'))break;
           if(parent.querySelector('img,[style*="background-image"]')) {candidates.push(parent);break;}
         }
       }
@@ -491,11 +497,27 @@
     }
     const items = audioRows(root);
     const outer = items.filter(row => !items.some(other => other !== row && other.contains(row)));
-    return outer.length === 1 && matchesAudio(outer[0], state.audio) ? outer : [];
+    if(outer.length === 1 && matchesAudio(outer[0],state.audio)) {outer[0].dataset.azvkAudio='true';return outer;}
+    if(state.audioSelectionVerified!==state.audio.id)return [];
+    const semantic=[];
+    for(const remove of control(root,/^Удалить(?: (?:аудиозапись|музыку|песню|трек|вложение))?$/iu).filter(visible)) {
+      let parent=remove.parentElement;
+      for(let depth=0;parent && parent!==root && depth<6;depth++,parent=parent.parentElement) {
+        const metadata=audioMetadata(parent);
+        if(normalize(metadata.title).toLocaleLowerCase('ru')===normalize(state.audio.title).toLocaleLowerCase('ru') &&
+            normalize(metadata.artist).toLocaleLowerCase('ru')===normalize(state.audio.artist).toLocaleLowerCase('ru') &&
+            (!metadata.duration || !state.audio.duration || metadata.duration===state.audio.duration)) {
+          parent.dataset.azvkAudio='true';semantic.push(parent);break;
+        }
+      }
+    }
+    return [...new Set(semantic)].length===1?[...new Set(semantic)]:[];
   }
   function audioRows(root) {
-    return all(root, '[data-audio-id],.audio_row[data-full-id],[data-testid="posting_audio_audio_track_row"],[data-testid="music-cell"]')
-      .filter(visible);
+    const known=all(root,'[data-audio-id],.audio_row[data-full-id],[data-testid="posting_audio_audio_track_row"],[data-testid="music-cell"]');
+    const semantic=all(root,'[role="button"],[role="option"],label').filter(row=>
+      row.querySelectorAll('input[type="checkbox"],[role="checkbox"]').length===1 && /\b\d{1,3}:\d{2}\b/u.test(row.textContent));
+    return [...new Set([...known,...semantic])].filter(visible);
   }
   function rowAudioId(row) {
     const elements = [row, ...all(row, '[data-audio-id],[data-full-id],[data-track-id],[data-id],input[value]')];
@@ -509,9 +531,7 @@
   function matchesAudio(row, audio) {
     const id = rowAudioId(row);
     if (id) return id === audio.id;
-    const title = normalize(row.querySelector('[data-testid="music-cell-title"],[data-testid="MusicTrackRow_Title"],.audio_row__title_inner')?.textContent);
-    const artist = normalize(row.querySelector('[data-testid="music-cell-artists"],[data-testid="MusicTrackRow_Authors"],.audio_row__performer')?.textContent);
-    const duration = row.textContent.match(/\b\d{1,3}:\d{2}\b/u)?.[0];
+    const {title,artist,duration}=audioMetadata(row);
     return !!audio.title && !!audio.artist && title.toLocaleLowerCase('ru') === audio.title.toLocaleLowerCase('ru') &&
       artist.toLocaleLowerCase('ru') === audio.artist.toLocaleLowerCase('ru') && (!audio.duration || duration === audio.duration);
   }
@@ -552,9 +572,18 @@
       });
   }
   function audioMetadata(row) {
+    const walker=document.createTreeWalker(row,NodeFilter.SHOW_TEXT),parts=[];
+    while(walker.nextNode()) {
+      const control=walker.currentNode.parentElement?.closest('button');
+      if(control && control!==row)continue;
+      const text=normalize(walker.currentNode.textContent);
+      if(text && !/^\d{1,3}:\d{2}$/u.test(text) && text!=='E')parts.push(text);
+    }
+    const artistLinks=all(row,'a[href]').filter(a=>{try{return /^\/artist(?:\/|$)/u.test(new URL(a.href,location.href).pathname);}catch{return false;}});
     return {id: rowAudioId(row),
-      title: normalize(row.querySelector('[data-testid="music-cell-title"],[data-testid="MusicTrackRow_Title"],.audio_row__title_inner')?.textContent),
-      artist: normalize(row.querySelector('[data-testid="music-cell-artists"],[data-testid="MusicTrackRow_Authors"],.audio_row__performer')?.textContent),
+      title: normalize(row.querySelector('[data-testid="music-cell-title"],[data-testid="MusicTrackRow_Title"],.audio_row__title_inner,.audio_row__title')?.textContent)||parts[0]||'',
+      artist: normalize(row.querySelector('[data-testid="music-cell-artists"],[data-testid="MusicTrackRow_Authors"],.audio_row__performer')?.textContent)||
+        (artistLinks.length?artistLinks.map(a=>normalize(a.textContent)).join(', '):normalize(parts.slice(1).join(' '))),
       duration: row.textContent.match(/\b\d{1,3}:\d{2}\b/u)?.[0]};
   }
   function musicPicker() {
@@ -570,13 +599,24 @@
     await click(await attachmentControl('audio'));
     await delay(500);
     const picker = musicPicker();
-    const community = control(picker,{test:isCommunityName}).filter(visible);
+    const community = control(picker,{test:isCommunityName}).filter(el=>visible(el) &&
+      (el.tagName!=='A' || new URL(el.href,location.href).pathname.replace(/\/$/u,'')===PATH));
     if (community.length === 1) await click(community[0]);
     const search = one(all(picker, 'input').filter(el => (el.dataset.testid === 'posting_audio_search_audio_input' || /поиск|найти/iu.test(el.placeholder || el.getAttribute('aria-label') || '')) && visible(el)), 'поиск в выборе музыки');
+    const communityTracks=[];
+    if(state.audio?.id?.startsWith(OWNER+'_'))communityTracks.push({...state.audio});
+    const communitySource=state.communityContext && control(picker,/^К моей музыке$/iu).some(visible);
+    if(communitySource && !normalize(search.value)) {
+      try {
+        const initial=await until(()=>{const rows=searchAudioRows(picker);return rows.length?rows:null;},'аудиозаписи сообщества',3000);
+        communityTracks.push(...initial.map(audioMetadata));
+      } catch(error) {if(state.stopped)throw error;}
+    }
     const searchFor = async query => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, query);
       search.dispatchEvent(new Event('input', {bubbles:true}));
       await delay(1200);
+      state.audioSearch={query:search.value,communitySource,communityTracks:communityTracks.slice(0,50),rows:searchAudioRows(picker).slice(0,50).map(audioMetadata)};
     };
     let row;
     if (normalize(state.songTitle)) {
@@ -600,27 +640,30 @@
       }
       catch (error) {
         if (state.stopped) throw error;
-        const warning = `Исполнитель «${settings.artist}» не найден. Проверьте точное имя. Вместо него выбираю случайный трек группы «Три слога».`;
+        const warning = `Исполнитель «${settings.artist}» не найден. Проверьте правильность написания. Пробую случайный трек из аудиозаписей сообщества «${NAME}».`;
         log(warning);
         await message({type:'artistWarning',batchId:state.batch?.id,artist:settings.artist}).catch(error=>log('Уведомление: '+error.message));
-        if (settings.artist.toLocaleLowerCase('ru') !== 'три слога') await searchFor('Три слога');
+        await searchFor('');
         const candidates = await until(() => {
-          const matches = searchAudioRows(picker).filter(item => artistMatches(audioMetadata(item).artist,'Три слога'));
+          const matches = searchAudioRows(picker).filter(item => communityTracks.some(track=>
+            (track.id && rowAudioId(item)===track.id) || matchesAudio(item,track)));
           return matches.length ? matches : null;
-        }, 'песни группы Три слога для замены исполнителя', 10000);
+        }, 'аудиозаписи сообщества для резервного трека (проверьте, что они доступны)', 10000);
         row = candidates[Math.floor(Math.random() * candidates.length)];
+        log('Выбираю случайный трек из подтверждённых аудиозаписей сообщества.');
       }
     }
     const chosen = audioMetadata(row);
     state.sourceAudio = {...state.audio};
     state.audio = {...chosen, id: chosen.id || `search-result:${crypto.randomUUID()}`};
     log(`Выбрана песня из поиска: ${chosen.artist} — ${chosen.title}.`);
-    const selection = row.querySelector('[data-testid="posting_audio_audio_track_selected_icon"],input[type="checkbox"]');
+    const selection = row.querySelector('[data-testid="posting_audio_audio_track_selected_icon"],input[type="checkbox"],[role="checkbox"]');
     if (selection) {
-      if (!selection.checked) await click(visible(selection) ? selection : row);
+      if (!selection.checked && selection.getAttribute('aria-checked')!=='true') await click(visible(selection) ? selection : row);
       await until(() => {
         const current = selectedAudioRow(picker);
-        return current?.querySelector('[data-testid="posting_audio_audio_track_selected_icon"],input[type="checkbox"]')?.checked ||
+        const selected=current?.querySelector('[data-testid="posting_audio_audio_track_selected_icon"],input[type="checkbox"],[role="checkbox"]');
+        return selected?.checked || selected?.getAttribute('aria-checked')==='true' ||
           current?.getAttribute('aria-selected') === 'true';
       }, 'отмеченная песня');
     } else {
@@ -812,7 +855,7 @@
     const scope = currentComposerRoot() || document;
     return {version: AZVK.version, time: new Date().toISOString(), stage: state.stage, error,
       batch:state.batch ? {id:state.batch.id,amount:state.batch.amount,completed:state.batch.completed,intervalSeconds:state.batch.intervalSeconds,postingPlan:state.batch.postingPlan} : null,
-      plannedAt:state.plannedAt,captchaPaused:!!state.captchaPaused,verification:state.verification,
+      plannedAt:state.plannedAt,captchaPaused:!!state.captchaPaused,verification:state.verification,audioSearch:state.audioSearch,
       queueScan:state.queueScan,
       scheduledPostHeaders:scheduledPosts(document).slice(0,40).map(post=>({id:post.id,
         header:normalize(post.querySelector('.post_header,[data-testid="post-header"],.post_date')?.textContent||'').slice(0,180),
@@ -1141,6 +1184,7 @@
     state.photo = null;
     state.audio = null;
     state.sourceAudio = null;
+    state.audioSearch=null;
     state.songTitle = null;
     state.photoSelectionVerified = null; state.sourcePhoto = null;
     const oldPanel = document.getElementById('tri-sloga-extension-panel');

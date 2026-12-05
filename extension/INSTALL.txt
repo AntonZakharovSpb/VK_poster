@@ -1,4 +1,4 @@
-AZ_vk_poster — Chrome extension 0.9.5
+AZ_vk_poster — Chrome extension 0.9.6
 
 Full new-user guide: ../USER_GUIDE.txt (Russian).
 Community/document links save immediately on input/paste and survive popup closure.
@@ -56,7 +56,7 @@ Photos remain random native photos of the selected community.
 Music search first uses the selected artist and document song title.
 If that fails or no title is available, search by artist name only and select
 a random matching track, including collaborations. If none match the artist,
-search «Три слога» and select a random eligible track by that band. A notification
+clear the search and select a random verified community audio track. A notification
 and popup warning ask the user to check the exact artist name; the batch continues.
 If the fallback is also empty, pause the batch.
 «Не кота бот» by «Три слога» is always excluded from audio selection.

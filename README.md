@@ -1,6 +1,6 @@
 # AZ_vk_poster
 
-Chrome extension for VK communities. Version 0.9.5 creates a finite batch of scheduled posts with your chosen community, artist and text source: Google Docs, a random internet quote about a supplied word or phrase, or one custom text for all posts.
+Chrome extension for VK communities. Version 0.9.6 creates a finite batch of scheduled posts with your chosen community, artist and text source: Google Docs, a random internet quote about a supplied word or phrase, or one custom text for all posts.
 
 Startup recognizes the community UI without requiring the old profile button or Chrome's final resource-loading status. Existing matching tabs are activated without reloading. Startup failures distinguish login, CAPTCHA, an unrecognized UI and script-access errors. Diagnostics include a fresh `startupDiagnostic`; snapshots from older batches are excluded.
 
@@ -30,7 +30,7 @@ The extension reads **Отложенные посты** at `https://vk.ru/wall-<
 
 It reads the selected Google Doc and chooses a song verse or an untitled post item, randomly by default or in document order with **по-порядку**. The footer contains the community name and title when present. Photos are selected natively in **Выбрать из ВКонтакте → Фото VK**, scrolling the community grid to load more. No thumbnail download/upload or album tabs are used.
 
-Music search first uses **the selected artist + the document song title** and selects the first similar title credited to that artist, including collaborations. If that fails or there is no title, it searches by **artist name only** and chooses a random matching track. If no track matches the exact artist name, it searches **Три слога** and chooses a random eligible track by that band. A Chrome notification and popup warning ask the user to check the exact artist name; the warning does not pause the batch and is notified once per batch. If the fallback search also has no eligible tracks, the batch pauses. A missing or empty community music tab does not prevent searching the selected artist.
+Music search first uses **the selected artist + the document song title** and selects the first similar title credited to that artist, including collaborations. If that fails or there is no title, it searches by **artist name only** and chooses a random matching track. Music rows and artist credits also work without VK test IDs. If no track matches the exact artist name, a Chrome notification and popup warning ask the user to check the spelling; the picker search is cleared and a random eligible track from the community's verified audio list is used. The warning is notified once per batch. Unrelated global results are never used as community reserves. If no community reserve can be confirmed, the batch pauses. A missing or empty community music tab does not prevent searching the selected artist.
 
 **Не кота бот** credited to **Три слога**, including versions and collaborations, is excluded from every audio selection path. Another eligible track is chosen instead. With **Без текста**, music uses the artist-only search. With **Без аудио**, music search and attachment are skipped entirely. Photo selection remains unchanged.
 

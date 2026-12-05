@@ -116,7 +116,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
           throw new Error('Устаревший сеанс партии.');
         const settings=message.batchId ? batch.settings : await AZVK.loadSettings();
         if(settings.noAudio || message.artist!==settings.artist)throw new Error('Исполнитель не соответствует настройкам.');
-        const warning=`Исполнитель «${settings.artist}» не найден. Проверьте точное имя. Использую случайный трек группы «Три слога».`;
+        const warning=`Исполнитель «${settings.artist}» не найден. Проверьте правильность написания. Пробую случайный трек из аудиозаписей сообщества.`;
         if(message.batchId && batch.artistWarning===warning)return {};
         if(message.batchId)await chrome.storage.local.set({batch:{...batch,artistWarning:warning}});
         try {await chrome.notifications.create('az-vk-artist-warning',{type:'basic',iconUrl:'icon.png',
