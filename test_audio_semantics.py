@@ -80,3 +80,21 @@ class SemanticAudioTests(unittest.TestCase):
         self.page.evaluate('TriSloga.attachAudio()')
         self.assertEqual(self.page.url,'https://vk.ru/tri_sloga_band')
         self.assertEqual(self.page.evaluate('TriSloga.state.audio.title'),'Песня')
+
+    def test_first_query_preserves_title_already_containing_artist(self):
+        title='тРи СлОгА — Звезда моих тревожных'
+        self.fixture(title,title_results=[['Три слога','Звезда моих тревожных']])
+        self.page.evaluate('TriSloga.attachAudio()')
+        self.assertEqual(self.page.evaluate('queries'),[title])
+
+    def test_artist_in_title_does_not_change_artist_only_fallback(self):
+        title='Три слога — Не найдена'
+        self.fixture(title,title_results=[],artist_results=[['Три слога','Резервная песня']])
+        self.page.evaluate('TriSloga.attachAudio()')
+        self.assertEqual(self.page.evaluate('queries'),[title,'Три слога'])
+        self.assertEqual(self.page.evaluate('TriSloga.state.audio.title'),'Резервная песня')
+
+    def test_similar_word_is_not_mistaken_for_artist_name(self):
+        self.fixture('Три слогана',title_results=[['Три слога','Три слогана']])
+        self.page.evaluate('TriSloga.attachAudio()')
+        self.assertEqual(self.page.evaluate('queries'),['Три слога Три слогана'])

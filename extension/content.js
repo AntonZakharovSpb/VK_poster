@@ -639,8 +639,11 @@
     };
     let row;
     if (normalize(state.songTitle)) {
-      log(`Ищу песню: ${settings.artist} — ${state.songTitle}.`);
-      await searchFor(`${settings.artist} ${state.songTitle}`.trim());
+      const artistPattern=normalize(settings.artist).replace(/[.*+?^${}()|[\]\\]/gu,'\\$&');
+      const includesArtist=new RegExp(`(?:^|[^\\p{L}\\p{N}])${artistPattern}(?=$|[^\\p{L}\\p{N}])`,'iu').test(normalize(state.songTitle));
+      const query=includesArtist?state.songTitle:`${settings.artist} ${state.songTitle}`.trim();
+      log(`Ищу песню: ${query}.`);
+      await searchFor(query);
       try { row = await until(() => firstBandSearchAudio(picker), `песня исполнителя ${settings.artist} в поиске`, 10000); }
       catch (error) {
         if (state.stopped) throw error;
