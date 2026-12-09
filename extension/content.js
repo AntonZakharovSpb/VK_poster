@@ -582,11 +582,18 @@
   function isExcludedAudio(audio) {
     return /^не кота бот(?:\s|$)/u.test(normalizedSongTitle(audio.title)) && artistMatches(audio.artist,'Три слога');
   }
+  function songTitleForComparison(title) {
+    const original=normalize(title);
+    const artist=normalize(settings.artist).replace(/[.*+?^${}()|[\]\\]/gu,'\\$&').replace(/\s+/gu,'\\s+');
+    const withoutPrefix=original.replace(new RegExp(`^${artist}(?:\\s*[-–—:|]\\s*|\\s+)`,'iu'),'');
+    const withoutSuffix=withoutPrefix.replace(new RegExp(`\\s*[-–—:|]\\s*${artist}$`,'iu'),'');
+    return withoutSuffix.trim()||original;
+  }
   function firstBandSearchAudio(picker) {
     return searchAudioRows(picker)
       .find(row => {
         const audio = audioMetadata(row);
-        return songSimilarity(state.songTitle, audio.title) > 0 &&
+        return songSimilarity(songTitleForComparison(state.songTitle), songTitleForComparison(audio.title)) > 0 &&
           artistMatches(audio.artist);
       });
   }

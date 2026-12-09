@@ -98,3 +98,24 @@ class SemanticAudioTests(unittest.TestCase):
         self.fixture('Три слогана',title_results=[['Три слога','Три слогана']])
         self.page.evaluate('TriSloga.attachAudio()')
         self.assertEqual(self.page.evaluate('queries'),['Три слога Три слогана'])
+
+    def test_artist_prefix_does_not_hide_short_song_titles(self):
+        cases=[('три слога - много зла','Много зла'),('три слога - заснежье','Заснежье'),
+               ('ТРИ СЛОГА — На связи','На связи')]
+        for index,(title,track) in enumerate(cases):
+            with self.subTest(title=title):
+                # A fresh page prevents a prior attachment affecting the next run.
+                if index:
+                    self.tearDown()
+                    self.setUp()
+                self.fixture(title,title_results=[['Три слога',track]],artist_results=[['Три слога','Случайная песня']])
+                self.page.evaluate('TriSloga.attachAudio()')
+                self.assertEqual(self.page.evaluate('queries'),[title])
+                self.assertEqual(self.page.evaluate('TriSloga.state.audio.title'),track)
+
+    def test_artist_suffix_and_collaborations_match_but_foreign_credit_is_rejected(self):
+        title='Заснежье — Три слога'
+        self.fixture(title,title_results=[['Другой артист','Заснежье'],['Гость, Три слога','Заснежье']])
+        self.page.evaluate('TriSloga.attachAudio()')
+        self.assertEqual(self.page.evaluate('queries'),[title])
+        self.assertEqual(self.page.evaluate('TriSloga.state.audio.artist'),'Гость, Три слога')

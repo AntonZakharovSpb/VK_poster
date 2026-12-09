@@ -1,4 +1,4 @@
-AZ_vk_poster — Chrome extension 0.9.8
+AZ_vk_poster — Chrome extension 0.9.9
 
 Full new-user guide: ../USER_GUIDE.txt (Russian).
 Community/document links save immediately on input/paste and survive popup closure.
@@ -56,6 +56,8 @@ Photos remain random native photos of the selected community.
 Music search first uses the selected artist and document song title.
 If the title already contains the artist name, use the original title alone
 for that first query. Artist-only fallback remains unchanged.
+Title matching ignores the configured artist prefix/suffix, but still verifies
+the actual artist credit independently.
 If that fails or no title is available, search by artist name only and select
 a random matching track, including collaborations. If none match the artist,
 clear the search and select a random verified community audio track. A notification
